@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
-# Install the LIVI CarPlay/Android-Auto receiver (f-io/LIVI) ALONGSIDE the
-# existing react-carplay AppImage — non-destructively — so we can A/B them.
+# Install the LIVI CarPlay receiver (f-io/LIVI) — the only CarPlay app in v2.
 #
-# Why LIVI: it is an Electron app like react-carplay (so it fits our labwc /
-# AppImage kiosk model) BUT it decodes CarPlay video through a native GStreamer
-# hardware pipeline (v4l2 on the Pi 5, zero-copy) instead of the software-GL
-# (llvmpipe) CPU paint react-carplay is stuck on here. That CPU paint is the
-# leading software suspect for the in-car stutter / drops-needing-manual-restart
-# (see GitHub issue #23 and docs/livi-receiver-trial.md).
-#
-# This script does NOT touch react-carplay and does NOT change which receiver
-# boots. To actually run LIVI, set S52_CARPLAY_RECEIVER=livi for the kiosk
-# session (see the trial doc) — default stays react-carplay.
+# LIVI decodes CarPlay video on the Pi 5's hardware (GStreamer v4l2, zero-copy)
+# instead of the software-GL CPU paint v1's react-carplay was stuck on.
+# setup.sh runs this; re-run it any time to update LIVI to the latest release.
 #
 # Run on the Pi:  bash ~/e30piplay/scripts/s52-install-livi.sh
 set -euo pipefail
@@ -21,7 +13,7 @@ LIVI_APPIMAGE="${APP_DIR}/LIVI.AppImage"
 LAUNCHER="${HOME}/.local/bin/s52-livi"
 REPO="f-io/LIVI"
 
-echo "=== LIVI receiver install (alongside react-carplay) ==="
+echo "=== LIVI receiver install ==="
 
 # --- 0. Sanity: this is meant for the Pi (Debian/Wayland), not the dev box. ---
 if ! command -v apt-get >/dev/null 2>&1; then
@@ -80,7 +72,7 @@ chmod +x "${LIVI_APPIMAGE}"
 # --- 3. Pi v4l2codecs HEVC crop patch (only for affected GStreamer 1.26.0–1.26.10). ---
 GST_VER="$(gst-launch-1.0 --version 2>/dev/null | head -n1 | awk '{print $NF}')"
 echo "[3] GStreamer ${GST_VER:-unknown}; applying Pi v4l2codecs patch if needed…"
-if printf '%s\n' "$GST_VER" | grep -qE '^1\.26\.(0|1|2|3|4|5|6|7|8|9|10)$'; then
+if grep -qE '^1\.26\.(0|1|2|3|4|5|6|7|8|9|10)$' <<<"$GST_VER"; then
   PATCH_URL="https://raw.githubusercontent.com/${REPO}/${LIVI_TAG}/scripts/gstreamer/patch-pi-v4l2codecs.sh"
   PATCH_FILE="/tmp/patch-pi-v4l2codecs-${LIVI_TAG}.sh"
   curl -fsSL "${PATCH_URL}" -o "${PATCH_FILE}" && bash "${PATCH_FILE}" \
@@ -89,8 +81,7 @@ else
   echo "    not in the affected range; skipping."
 fi
 
-# --- 4. Launcher shim. The kiosk autostart calls this when
-#        S52_CARPLAY_RECEIVER=livi. Hardware GL/GStreamer — NO llvmpipe forcing. ---
+# --- 4. Launcher shim called by the labwc autostart. Hardware GL/GStreamer. ---
 echo "[4] Writing launcher ${LAUNCHER}"
 cat > "${LAUNCHER}" <<EOF
 #!/usr/bin/env sh
@@ -119,18 +110,11 @@ bash "$(dirname -- "${BASH_SOURCE[0]}")/s52-apply-livi-config.sh" || echo "   (a
 
 cat <<EOF
 
-=== LIVI installed (react-carplay untouched) ===
-  AppImage : ${LIVI_APPIMAGE}
+=== LIVI installed ===
+  AppImage : ${LIVI_APPIMAGE}  (${LIVI_TAG})
   Launcher : ${LAUNCHER}
-  WM class : dev.f-io.livi   (for rc.xml window rules / wlrctl focus)
+  Window   : dev.f-io.livi (maximized by ~/.config/labwc/rc.xml)
 
-It will NOT boot until you opt in. To A/B test (see docs/livi-receiver-trial.md):
-
-  1) Quick foreground smoke test (kiosk still running react-carplay):
-       S52_CARPLAY_RECEIVER=livi  — or just run the launcher once by hand:
-       ${LAUNCHER}
-  2) Make LIVI the booted receiver:
-       set S52_CARPLAY_RECEIVER=livi in the kiosk env, then
-       sudo systemctl restart s52-cage-kiosk
-  3) Revert anytime: unset the flag (default react-carplay) + restart the kiosk.
+The labwc autostart launches it at boot. Restart it now with:
+  sudo systemctl restart s52-kiosk
 EOF

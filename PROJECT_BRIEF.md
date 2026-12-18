@@ -1,5 +1,8 @@
 # S52 Solutions — E30 CarPlay Display
 
+> **v2 (branch `v2-carplay-first`):** the dash is now CarPlay-only — LIVI full-screen at boot. HAL, Spotify, Games, the clock faces and the React UI described below live on `main` and are not part of v2. See README.md.
+
+
 ## Overview
 
 Custom digital display for a 1980s BMW E30 with S52 engine swap. Replaces the

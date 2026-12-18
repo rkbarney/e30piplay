@@ -1,290 +1,101 @@
-# e30piplay (S52 Solutions Display)
+# e30piplay v2 — CarPlay-first dash (S52 Solutions)
 
-Custom Raspberry Pi 5 touchscreen UI for a BMW E30 dashboard clock location.
-The app provides a stylized boot sequence, three clock faces, and a CarPlay
-entry screen that hands the display to the upstream Electron **`react-carplay`** AppImage on the Pi (see README).
+Raspberry Pi 5 + Waveshare 2.8" touchscreen in the E30's clock opening, running
+**CarPlay and maps so the phone stays in your pocket.**
 
-## What it does
+v2 does one thing: boot straight into CarPlay, full-screen, and stay there.
 
-- Boots into **HAL**, a voice-driven assistant screen (offline wake-word + STT, cloud LLM, TTS) that can navigate the UI by voice
-- Cycles through seven faces — `HAL`, `Spotify` (native Spotify Connect player), `Factory` clock, `Digital` clock, `System` (OTA), `Games` (ROM emulator), and `Remote` (QR code that opens the UI in a browser on the same WiFi) — and a CarPlay entry screen. Remote browsers get live status and shared settings (server-side, synced to the car display); update/reinstall/reboot/branch-switch stay kiosk-only
-- Spotify face logs in via a phone-scannable QR code (PKCE OAuth) and gives HAL transport control (play/pause/skip) over the Pi's own Spotify Connect device, independent of CarPlay
-- Uses `-` to cycle faces and `+` to open the CarPlay screen (launch Electron from there on the Pi)
-- Runs in a fixed 320x480 design viewport with auto scaling
-
-## Stack
-
-- React 18 + Vite
-- ESLint (React + Hooks rules)
-- Chromium kiosk (Wayland / labwc, multi-client) on Raspberry Pi OS Lite
-- Nginx + systemd via `setup.sh`
-
-## Project layout
-
-```text
-.
-├── src/
-│   ├── App.jsx
-│   ├── main.jsx
-│   ├── global.css
-│   └── components/
-│       ├── DisplaySwitcher.jsx
-│       ├── Hal.jsx
-│       ├── FactoryClock.jsx
-│       ├── DigitalClock.jsx
-│       ├── SystemScreen.jsx
-│       ├── Games.jsx
-│       ├── CarPlayReceiver.jsx
-│       ├── ScreenFrame.jsx
-│       └── ViewportScale.jsx
-├── docker/
-│   └── web/
-├── public/
-├── scripts/
-├── docker-compose.yml
-├── setup.sh
-├── docs/
-│   ├── environment.md
-│   ├── carlinkit-dongle-reference.md
-│   └── livi-receiver-trial.md
-└── PROJECT_BRIEF.md
+```
+[iPhone] ──wireless──► [Carlinkit dongle] ──USB──► [Pi 5: labwc → LIVI, full-screen]
+                                                       ├─ HDMI → 2.8" panel
+                                                       └─ USB DAC → Kenwood AUX (+ PC mic for calls/Siri)
 ```
 
-## Local development
+## What changed from v1 (and why)
 
-```bash
-npm install
-npm run dev
-```
+v1 was a React clock UI in a Chromium kiosk, with the CarPlay app loaded
+**minimized** behind it and swapped in by `+`. CarPlay kept dropping and needing
+a manual restart, with both react-carplay and LIVI.
 
-Open the Vite URL and test with a 320x480 viewport for realistic layout.
+| v1 | v2 |
+|---|---|
+| Chromium kiosk + CarPlay app hidden behind it, swapped by wlrctl | LIVI is the only window, maximized at boot, never hidden |
+| react-carplay (CPU-painted video) **and** LIVI, A/B flag | LIVI only, GPU video decode |
+| HAL voice, Spotify, games, Wi-Fi/BT managers, on-screen OTA | Removed (still on `main`) |
+| ~12,000 lines, 921-line setup.sh | a few hundred lines of shell |
+| Drops were guesswork | Persistent logs + `s52-drive-report.sh` say *why* it dropped |
 
-### Docker on macOS (nginx + built UI only)
+The clock faces and React UI are still on `main`. Clock/gauges (MS41 live data
+from the OBD port) come back later as an add-on that can never take the
+screen away from CarPlay.
 
-The Pi stack is **Lite + cage + Chromium**; Docker Desktop on macOS cannot mirror that fully. Use Compose to serve the **same nginx-style static bundle** as the Pi for UI checks only.
+## Install (fresh SD card)
 
-1. Install [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) and start it.
-2. From the repo root:
+1. **Raspberry Pi Imager** → Raspberry Pi OS **Lite (64-bit)** — the current
+   release is Trixie, which LIVI needs for hardware video decode. In the gear
+   menu: hostname `s52`, user `admin`, your SSH key, and home Wi-Fi (for setup only).
+2. Boot, then:
 
    ```bash
-   docker compose up --build
+   ssh admin@s52.local
+   sudo apt update && sudo apt install -y git
+   git clone -b v2-carplay-first https://github.com/rkbarney/e30piplay ~/e30piplay
+   cd ~/e30piplay && bash setup.sh
+   sudo reboot
    ```
 
-   Or: `./scripts/docker-nginx-up.sh`
+3. Plug the **Carlinkit straight into a Pi USB port** (not the USB 3 hub — its
+   2.4 GHz noise hurts the dongle's radio). It comes up on CarPlay; pair the
+   iPhone as before.
 
-3. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) — devtools device mode ~320×480.
+Upgrading the existing card instead of re-flashing works too: `git fetch && git
+checkout v2-carplay-first && bash setup.sh && sudo reboot`. setup.sh disables
+the v1 services. Re-flashing is cleaner.
 
-**Spotify login is Pi-only.** It uses a phone QR → `richardbarney.com` HTTPS bouncer → `s52.local/spotify-callback` flow (see the Spotify player notes below). There is no Docker dev path — the loopback OAuth flow never worked, so the compose preview ships without a spotify service. Test Spotify login on the Pi.
+## Dongle checklist (from v1's hard-won notes)
 
-## Quality checks
+- `usb_max_current_enable=1` in `/boot/firmware/config.txt` (setup.sh sets it).
+- LIVI `wifiType: "5ghz"` (in `scripts/s52-livi-config.json`) matches the dongle.
+- Dongle web UI → 5 GHz **channel 149**.
+- iPhone **Personal Hotspot off**.
 
-```bash
-npm run lint
-npm run build
-```
+Details and the dongle web-UI steps: `docs/carlinkit-dongle-reference.md`.
 
-## Raspberry Pi deployment
-
-**Image:** [Raspberry Pi Imager](https://www.raspberrypi.com/software/) → **Raspberry Pi OS Lite (64-bit)** → flash SD.
-
-**SSH:** Turn **SSH** on in Imager’s **gear icon** (set hostname, username, and password there too). If you skipped it, `ssh user@pi-ip` will fail or **connection refused** until SSH is enabled (easiest fix: re-flash with SSH on, or enable from local keyboard on the Pi: `sudo systemctl enable --now ssh` after installing `openssh-server`).
-
-> **Security — SSH on shared networks.** This Pi joins whatever network you give it (home WiFi, a phone hotspot, etc.), so its SSH port is reachable by other devices on that network. Prefer **public-key auth** and a strong, unique password. In Imager, add your SSH **public key** instead of (or in addition to) a password. Once key login works, harden the Pi to key-only with `S52_SSH_HARDEN=1 bash setup.sh` (disables password + root SSH login; it refuses to apply if no `~/.ssh/authorized_keys` is present, to avoid locking you out).
-
-**Ethernet:** Works independently of Wi‑Fi; ignore rfkill Wi‑Fi messages if you’re on wired LAN.
-
-**First login:** Raspberry Pi OS Lite does **not** always ship with **`git`** installed. After SSH works:
+## After a drive
 
 ```bash
-sudo apt update
-sudo apt install -y git
+ssh admin@s52.local 'bash ~/e30piplay/scripts/s52-drive-report.sh -1'
 ```
 
-**Install path:** clone this repo to **`~/e30piplay`** (default used by `setup.sh`). To use another directory, run `APP_DIR=/path/to/repo bash setup.sh`.
+`-1` = the previous power-on (the drive). It reports how many times LIVI was
+restarted, any Carlinkit USB disconnects, under-voltage, and LIVI error lines,
+and tells you which layer failed:
 
-```bash
-git clone -b experiment/pios-lite-cage https://github.com/rkbarney/e30piplay.git ~/e30piplay
-cd ~/e30piplay
-bash setup.sh
-sudo reboot
+- **USB disconnects / under-voltage** → power or wiring (buck, port, cable).
+- **LIVI restarted, no USB drops** → LIVI crashed; the error lines go upstream.
+- **Neither, but CarPlay froze** → phone↔dongle Wi-Fi. Next step is dongle-free
+  native CarPlay (LIVI + an Apple MFi auth chip on the Pi's I²C bus).
+
+## Everyday commands
+
+| | |
+|---|---|
+| Restart the dash | `sudo systemctl restart s52-kiosk` |
+| Live CarPlay logs | `journalctl -t s52-carplay-app -f` |
+| Update LIVI | `bash ~/e30piplay/scripts/s52-install-livi.sh` |
+| Change screen size / fps / audio delay | edit `scripts/s52-livi-config.json`, then `bash scripts/s52-apply-livi-config.sh` |
+| Re-detect the USB DAC | `bash ~/e30piplay/scripts/pi-audio-usb-default.sh` |
+| Fan always on | `bash ~/e30piplay/scripts/s52-install-pi5-fan.sh` |
+
+## Files
+
 ```
-
-(Use `main` instead of `experiment/pios-lite-cage` if you deploy from that branch.)
-
-
-`setup.sh` is intended as a **single appliance installer**: it installs **labwc**, **wlrctl**, **seatd**, **Chromium**, **nginx**, **Node**, publishes **`dist/`** to **`/var/www/s52-display`**, **`location /api/`** → **`carplay-server.cjs`** (POST flips labwc focus kiosk ↔ Electron CarPlay via `wlrctl`), **downloads the upstream react-carplay AppImage** (unless **`S52_SKIP_REACT_CARPLAY_APPIMAGE=1`** for offline installs), applies **`display_rotate`** / optional HDMI mode in **`/boot/firmware/config.txt`**, enables **`s52-cage-kiosk`** (runs labwc; Chromium **and** the AppImage are clients), **`s52-carplay`**, **TTY1 autologin**, Carlinkit **udev**, and **NOPASSWD** **`/usr/local/bin/s52-carplay-switch.sh`**. labwc autostart and rc.xml are installed to `~/.config/labwc/`. Override rotation: `S52_DISPLAY_ROTATE=0 bash setup.sh`. Custom 480×320-style mode: `S52_CUSTOM_HDMI=1 bash setup.sh`. AppImage version: **`REACT_CARPLAY_VERSION=…`** (default **4.0.5**).
-
-**Already ran `setup.sh` before autologin was added?** Over SSH (as the user that should autologin):
-
-```bash
-sudo mkdir -p /etc/systemd/system/getty@tty1.service.d
-sudo tee /etc/systemd/system/getty@tty1.service.d/autologin.conf > /dev/null <<EOF
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin $(whoami) --noclear %I \$TERM
-EOF
-sudo systemctl daemon-reload
-sudo reboot
+setup.sh                         one-shot installer (safe to re-run)
+scripts/s52-labwc-autostart.sh   starts LIVI full-screen, respawns + logs it
+scripts/s52-labwc-rc.xml         window rule: LIVI maximized, no title bar
+scripts/s52-install-livi.sh      downloads/updates the LIVI AppImage
+scripts/s52-livi-config.json     LIVI settings for the 480×640 panel
+scripts/s52-apply-livi-config.sh merges those settings + audio device into LIVI
+scripts/pi-audio-usb-default.sh  points audio at the USB DAC
+scripts/s52-drive-report.sh      what happened on the last drive
 ```
-
-(Physical access = logged-in shell on the console — normal tradeoff for a dedicated dash unit.)
-
-
-**Iterate UI without re-running full setup:**
-
-```bash
-cd ~/e30piplay && git pull && npm ci && npm run build
-sudo rsync -a --delete dist/ /var/www/s52-display/
-sudo systemctl restart s52-cage-kiosk s52-carplay
-```
-
-**Refresh nginx, systemd, launcher scripts, or retry AppImage download:** run **`bash setup.sh`** again from **`~/e30piplay`** (safe; idempotent). Example offline omit Electron download: **`S52_SKIP_REACT_CARPLAY_APPIMAGE=1 bash setup.sh`**.
-
-**SSH helpers**
-
-- Restart kiosk: `s52-car-display` (uses sudo).
-- Logs: `journalctl -u s52-cage-kiosk -f`
-- Stop UI for maintenance: `sudo systemctl stop s52-cage-kiosk`
-
-**Open CarPlay → HTTP 405:** nginx is handling **`POST /api/…`** as the SPA (**`try_files`** falls through to **`index.html`**; POST to a static file → **405**). Fix by deploying the **`location ^~ /api`** block from this repo — easiest: **`cd ~/e30piplay && git pull && bash setup.sh`** (rewrites **`/etc/nginx/sites-available/s52`**), then **`sudo nginx -t && sudo systemctl reload nginx`**. Also check **`systemctl is-active s52-carplay`** (logs: **`journalctl -u s52-carplay -n 30`**).
-
-**HTTP 502** or journal **`require is not defined`** on **`carplay-server.js`:** the unit must run **`carplay-server.cjs`**, not **`carplay-server.js`**, because **`package.json`** has **`"type": "module"`**. Running **`setup.sh` from `~/e30piplay`** used to make **`install`** fail (“same file”), so **`systemd`** never updated and kept **`carplay-server.js`**. **`git pull && bash setup.sh`** fixes that (and removes stray **`carplay-server.js`**). Check **`systemctl cat s52-carplay | grep ExecStart`**.
-
-**If the kiosk restarts in a loop** and logs show **`systemd-inhibit` / Interactive authentication required**:
-
-1. **Update the installed launcher** (the service does **not** read `~/e30piplay/scripts/` — only `~/.local/bin/s52-kiosk-inner.sh`). On the Pi, after `git pull`:
-
-   ```bash
-   cd ~/e30piplay && git pull && bash scripts/pi-fix-kiosk-launcher.sh
-   ```
-
-   Or manually:
-
-   ```bash
-   cd ~/e30piplay && git pull
-   install -m 755 ~/e30piplay/scripts/s52-kiosk-inner.sh ~/.local/bin/s52-kiosk-inner.sh
-   grep INHIBIT_CMD ~/.local/bin/s52-kiosk-inner.sh && echo 'Still old launcher — fix install' || echo 'Launcher OK (no INHIBIT_CMD)'
-   sudo systemctl restart s52-cage-kiosk
-   ```
-
-2. The script runs **`/usr/lib/chromium/chromium`** only (never **`chromium`** from PATH), so a Debian **`/usr/bin/chromium`** wrapper cannot inject **`systemd-inhibit`**.
-
-EGL warnings from cage alone are often harmless.
-
-Runtime references:
-
-- labwc autostart (launches Chromium + AppImage as siblings): `scripts/s52-labwc-autostart.sh` → `~/.config/labwc/autostart`
-- CarPlay USB audio template: `scripts/s52-carplay-audio.env.example` → `~/.config/s52-carplay-audio.env.example` (see **USB audio** below)
-- labwc rc.xml (windowRule iconifies AppImage on first map): `scripts/s52-labwc-rc.xml` → `~/.config/labwc/rc.xml`
-- Chromium wrapper (foreground kiosk window): `scripts/s52-kiosk-inner.sh` (installed to `~/.local/bin`)
-- CarPlay focus bridge: **`carplay-server.cjs`** + **`scripts/s52-carplay-switch.sh`** → **`/usr/local/bin/s52-carplay-switch.sh`** (`wlrctl toplevel focus|minimize app_id:react-carplay`)
-- Optional kiosk URL / ports: `scripts/s52-display-layout.conf.example` → `~/.config/s52-display-layout.conf`
-- Boot branding: `scripts/s52-boot-branding.sh`
-- HAL voice sidecar ("HAL, switch to CarPlay"): `scripts/s52-hal-voice.py` (offline whisper.cpp STT → Claude Haiku, cloud-only by design → Piper TTS with a cloned HAL 9000 voice, espeak-ng as a last-resort fallback; `s52-hal-voice.service`), config template `scripts/s52-hal-voice.env.example` → `~/.config/s52-hal-voice.env`. Skip at install with `S52_SKIP_HAL_VOICE=1` (whisper.cpp build is slow/offline-unfriendly). Paused automatically while CarPlay is in the foreground (see `src/useHalVoice.js`) so it doesn't compete with the dongle's mic for Siri. Recognizes wake-word homophones whisper commonly mis-hears (`how`/`hall`/`hell`/`pal`), gives a time-of-day boot greeting, and answers a set of owner-curated canned lines/Easter eggs before falling back to the LLM.
-- WiFi profile helper (phone hotspot + autoconnect priority): `scripts/s52-add-wifi-hotspot.sh`, config template `scripts/s52-wifi.env.example` → `~/.config/s52-wifi.env`. Set **`S52_HOTSPOT_CON_NAME`** and **`S52_HOME_CONN`** in `~/.config/s52-wifi.env` before running the helper. The System screen lists saved WiFi profiles from NetworkManager and switches via **`/api/wifi`**.
-- Spotify player (native Spotify Connect on the Pi, controllable by HAL): `setup.sh` installs **raspotify** (librespot, named `S52_SPOTIFY_DEVICE_NAME`, default `S52 E30`) as a systemd unit running as the kiosk user so it shares the same PipeWire sink as CarPlay, plus **`spotify-server.cjs`** (port 3002, `s52-spotify.service`) which does PKCE OAuth + the Spotify Web API control layer (login, now-playing, transport). Config template `scripts/s52-spotify.env.example` → `~/.config/s52-spotify.env` (needs **`SPOTIFY_CLIENT_ID`** from a [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) app; Premium account required for playback control). Skip at install with **`S52_SKIP_SPOTIFY=1`**. Spotify's OAuth redirect must be HTTPS, which the Pi doesn't have on its own — `docs/spotify-callback-bouncer.html` is a static page meant to be hosted on a domain you control (e.g. GitHub Pages) that bounces the phone's browser back down to the Pi over LAN/hotspot (`http://s52.local/spotify-callback`) to finish the token exchange; the Spotify face shows a QR code linking to that bouncer URL so login is just a phone scan.
-
-## Factory-style boot branding (hide Raspberry Pi login/branding)
-
-If you want the Pi to look like an OEM car unit at boot (no Raspberry Pi splash,
-minimal console noise, custom `s52 tech loading` splash), run:
-
-```bash
-chmod +x scripts/s52-boot-branding.sh
-sudo scripts/s52-boot-branding.sh apply
-sudo reboot
-```
-
-What this changes on the Pi:
-
-- Disables firmware splash (`disable_splash=1`)
-- Updates kernel cmdline for `quiet splash` boot
-- Installs Plymouth and sets a custom `s52-tech` theme text splash
-- Backs up original boot files to `/etc/s52-boot-branding-backup`
-
-To verify:
-
-```bash
-sudo scripts/s52-boot-branding.sh status
-```
-
-To roll back to previous behavior:
-
-```bash
-sudo scripts/s52-boot-branding.sh revert
-sudo reboot
-```
-
-## CarPlay integration status
-
-**`npm install react-carplay` will 404.** The project [rhysmorgan134/react-carplay](https://github.com/rhysmorgan134/react-carplay) is an **Electron** application; it is **not** published as an npm package you can drop into this Vite + Chromium kiosk.
-
-**On the Pi today:** **`setup.sh`** installs the upstream **AppImage** by default (`~/.local/bin/react-carplay`). The AppImage is **pre-loaded at boot** as a sibling labwc client of Chromium (auto-iconified by a windowRule on `react-carplay`), so by the time the user taps **`+`** the dongle-detection / "connecting phone" splash is already past. Tap **`+`** → **POST `/api/launch-react-carplay`** → **`carplay-server.cjs`** runs **`wlrctl toplevel focus app_id:react-carplay`** — instant focus, no service churn, no terminal flash, no white loading screen. Return path: **`/api/return-to-kiosk`** → **`wlrctl toplevel minimize app_id:react-carplay`**.
-
-**Exiting CarPlay/LIVI:** the receiver's in-app **BACK** button (`CarPlayReceiver.jsx`) calls `/api/return-to-kiosk` directly to minimize whichever receiver (`react-carplay` or `livi`) is focused, and the **"HAL, return to kiosk"** voice intent does the same. **SSH escape hatch (fallback):** `sudo /usr/local/bin/s52-carplay-switch.sh return`.
-
-**Still not implemented:** decoding CarPlay purely inside the Chromium window (would need e.g. **`node-carplay`** + video/WebSocket bridge).
-
-**Desktop dev:** set **`VITE_S52_API_BASE=http://your-pi-host`** when running **`npm run dev`** so the **`+`** CarPlay screen’s POST hits the Pi launcher API.
-
-**If AppImage failed during setup** (no network, wrong arch): `bash ~/e30piplay/scripts/install-react-carplay-appimage.sh` then **`sudo systemctl restart s52-cage-kiosk`** if needed.
-
-**Manual AppImage-only** (same script **`setup`** runs internally):
-
-```bash
-bash ~/e30piplay/scripts/install-react-carplay-appimage.sh
-```
-
-Or fetch the installer raw from GitHub (use your branch or `main` if unsure):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/rkbarney/e30piplay/main/scripts/install-react-carplay-appimage.sh | bash
-```
-
-## USB audio (CarPlay / Spotify)
-
-**`setup.sh`** installs **PipeWire** (`pipewire-pulse`, `wireplumber`), **`pulseaudio-utils`** (`pactl`), and **`alsa-utils`**, then tries **`scripts/pi-audio-usb-default.sh`** so a **USB→3.5mm DAC** is the default for **react-carplay** (Electron). **Plug the DAC before or during setup** if you want that step to succeed on the first run.
-
-What is configured on the Pi:
-
-- **`~/.config/labwc/autostart`** — before each react-carplay start: unmutes common USB **playback** (PCM / Extension Unit) and **capture** (Mic / Capture) where those controls exist, then sources **`~/.config/s52-carplay-audio.env`** if present.
-- **`~/.config/s52-carplay-audio.env`** — `PULSE_SINK`, optional **`PULSE_SOURCE`** (mic), and/or `ALSA_CARD`; template: **`~/.config/s52-carplay-audio.env.example`** (also under `scripts/s52-carplay-audio.env.example` in the repo).
-
-**Microphone (simple 3.5mm):** the Pi **has no built-in mic jack**. Plug the mic into a **USB audio adapter that includes an input** (combined headset **TRRS** jack, or a second **mic** port). Then run **`bash ~/e30piplay/scripts/pi-audio-usb-default.sh`** so **`PULSE_SOURCE`** is written and **`arecord -l`** shows a capture device. Wireless CarPlay often still uses the **phone’s microphones** for Siri/calls; the USB mic is for anything that records on the Pi side.
-
-**Phone calls (they hear music but not you):** react-carplay defaults to **`micType: "os"`** — your voice is sent from **Linux**. If **`arecord -l`** is empty or PipeWire **Sources** has no USB line, there is **no uplink**; a speaker-only USB DAC cannot fix that. Add hardware with **capture** (a USB adapter with a separate pink mic-in jack, e.g. Sabrent AU-MMSA or UGREEN CM129), re-run **`pi-audio-usb-default.sh`**, restart the kiosk, then choose the mic in **react-carplay → Settings**. The **`install-react-carplay-appimage.sh`** script automatically patches the AppImage to fix **`askForMediaAccess` is not a function** ([react-carplay#107](https://github.com/rhysmorgan134/react-carplay/issues/107)) — a macOS-only Electron API that crashes mic init on Linux. If you installed the AppImage before this fix, re-run `bash ~/e30piplay/scripts/install-react-carplay-appimage.sh`.
-
-### Two identical-looking USB dongles (speaker out + mic in) — handoff notes
-
-**Short answer:** **It is usable only if the “mic” dongle is actually an audio-input device to Linux.** Same plastic shell does **not** guarantee that. If it is usable, you may still need **explicit** sink/source routing so CarPlay does not attach the wrong dongle.
-
-| Question | Yes | No |
-|----------|-----|-----|
-| Can I use one USB dongle for speakers and a **second** USB dongle for the mic? | **Yes**, this is a normal Linux layout (two USB Audio Class cards). | **Not if** the second stick is **playback-only** (very common): it will never show up under **`arecord -l`**, so there is **no** capture path. |
-| Does “identical product” to the speaker dongle mean it works for mic? | **Only if** that SKU includes an **ADC** / mic or line **input** and the kernel exposes **capture** endpoints. | **Often no:** many SKUs are **DAC-only** in the same enclosure; marketing looks the same, silicon differs. |
-
-**Why it can still fail even with two “good” dongles**
-
-1. **Wrong device chosen:** PipeWire names both something like `alsa_*_usb-Generic_USB_Audio-*`. Heuristics (and `pi-audio-usb-default.sh`) may bind **sink and source to the same physical dongle** or to the speaker dongle only. Fix: copy exact names from **`pactl list sinks short`** / **`pactl list sources short`** (or `wpctl inspect <id>` → `node.name`) into **`~/.config/s52-carplay-audio.env`** as **`PULSE_SINK`** and **`PULSE_SOURCE`**, then **`sudo systemctl restart s52-cage-kiosk`**.
-2. **Application layer:** **`~/.config/react-carplay/config.json`** uses **`micType: "os"`** and often **`microphone: ""`**. The upstream **Electron** path can fail on Linux with **`askForMediaAccess` is not a function** ([react-carplay#107](https://github.com/rhysmorgan134/react-carplay/issues/107)), so the OS may have audio while **react-carplay** still does not open the mic.
-3. **Exclusive ALSA use:** rare conflicts if something opens **`hw:`** directly; prefer PipeWire/Pulse defaults for CarPlay.
-
-**Minimal evidence another person should ask for**
-
-- Output of **`aplay -l`** and **`arecord -l`** (proves whether the mic dongle has **capture** at all).
-- **`wpctl status`** (Audio → Sinks / Sources) or **`pactl list sinks short`** / **`pactl list sources short`** after both dongles are plugged in.
-- **`~/.config/s52-carplay-audio.env`** and **`~/.config/react-carplay/config.json`** (mic-related keys).
-- Last lines of **`/tmp/react-carplay.log`** around a test call.
-
-**If you add the DAC later** (or changed USB ports), SSH to the Pi and run (as the kiosk user, from the repo clone):
-
-```bash
-bash ~/e30piplay/scripts/pi-audio-usb-default.sh
-sudo systemctl restart s52-cage-kiosk
-```
-
-**Do not** run `pi-audio-usb-default.sh` on your Mac; it is Pi-only (the script exits on non-Linux).
-
-## Notes
-
-- On the Pi, `setup.sh` defaults to **`~/e30piplay`** for the installed copy (`APP_DIR`).

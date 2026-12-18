@@ -77,13 +77,13 @@ write_env_carplay_audio() {
   # Bluetooth mode: the USB set-default above stole the default sink — give it
   # back to the connected stereo (the USB DAC stays the automatic fallback).
   if [[ "${mode}" == "bluetooth" ]] && command -v pactl &>/dev/null; then
-    bt_sink="$(pactl list sinks short 2>/dev/null | awk '{print $2}' | grep -m1 '^bluez_' || true)"
+    bt_sink="$(pactl list sinks short 2>/dev/null | awk '$2 ~ /^bluez_/ {print $2; exit}')"
     if [[ -n "${bt_sink}" ]]; then
       pactl set-default-sink "${bt_sink}" 2>/dev/null || true
     fi
   fi
   echo "Wrote ${env_file}"
-  echo "Restart kiosk: sudo systemctl restart s52-cage-kiosk"
+  echo "Restart kiosk: sudo systemctl restart s52-kiosk"
 }
 
 alsa_usb_fix() {
@@ -119,7 +119,7 @@ EOF
   chmod 600 "${HOME}/.config/s52-carplay-audio.env"
   echo "Wrote ~/.asoundrc and ~/.config/s52-carplay-audio.env"
   echo "Optional once: sudo alsactl store"
-  echo "Restart kiosk: sudo systemctl restart s52-cage-kiosk"
+  echo "Restart kiosk: sudo systemctl restart s52-kiosk"
 }
 
 wpctl_usb_sink_id() {
@@ -183,10 +183,10 @@ if command -v pactl &>/dev/null; then
     local line
     while read -r line; do
       case $(echo "$line" | tr '[:upper:]' '[:lower:]') in
-        *hdmi* | *vc4hdmi*) continue ;;
+        *hdmi*) continue ;;
       esac
       case $(echo "$line" | tr '[:upper:]' '[:lower:]') in
-        *usb* | *dac* | *cmedia* | *c-media* | *fosi* | *sabrent* | *ugreen* | *generic_usb*)
+        *usb* | *dac* | *cmedia* | *c-media* | *fosi* | *sabrent* | *ugreen*)
           echo "$line" | awk '{print $2}'
           return 0
           ;;
@@ -195,7 +195,7 @@ if command -v pactl &>/dev/null; then
 
     while read -r line; do
       case $(echo "$line" | tr '[:upper:]' '[:lower:]') in
-        *hdmi* | *vc4hdmi*) continue ;;
+        *hdmi*) continue ;;
       esac
       echo "$line" | awk '{print $2}'
       return 0
@@ -211,7 +211,7 @@ if command -v pactl &>/dev/null; then
         *monitor* | *hdmi*) continue ;;
       esac
       case $(echo "$line" | tr '[:upper:]' '[:lower:]') in
-        *usb* | *dac* | *cmedia* | *c-media* | *fosi* | *sabrent* | *ugreen* | *generic_usb*)
+        *usb* | *dac* | *cmedia* | *c-media* | *fosi* | *sabrent* | *ugreen*)
           echo "$line" | awk '{print $2}'
           return 0
           ;;
@@ -256,7 +256,7 @@ if command -v pactl &>/dev/null; then
   exit 0
 fi
 
-if command -v wpctl &>/dev/null && wpctl status 2>/dev/null | grep -q 'USB Audio'; then
+if command -v wpctl &>/dev/null && grep -q 'USB Audio' <<<"$(wpctl status 2>/dev/null)"; then
   wpctl_pipewire_usb_fix
   exit 0
 fi

@@ -1,5 +1,8 @@
 # Carlinkit dongle — connection fix & reference
 
+> **v2 note:** the receiver is now LIVI only. Where this doc says "restart react-carplay", use `sudo systemctl restart s52-kiosk`; config lives in `scripts/s52-livi-config.json` (apply with `scripts/s52-apply-livi-config.sh`). The dongle-side steps are unchanged.
+
+
 Wireless CarPlay path: **iPhone → dongle (BT + 5 GHz WiFi) → Pi USB → react-carplay**.
 
 Vendor docs are wrong about the config IP; this file is the source of truth for this

@@ -1,27 +1,24 @@
 name: CI
 
-# Lint + build on every PR and on pushes to main, so review iterations
-# (including Copilot's) get an automatic pass/fail instead of a manual check.
+# v2 is shell scripts + config only: syntax-check and shellcheck them,
+# and make sure the LIVI config is valid JSON.
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, v2-carplay-first]
 
 jobs:
-  lint-build:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
-      - run: npm ci
-
-      # Matches package.json: eslint with --max-warnings 0
-      - run: npm run lint
-
-      # Vite production build must succeed
-      - run: npm run build
+      - name: Shell syntax
+        run: |
+          bash -n setup.sh scripts/*.sh
+          sh -n scripts/s52-labwc-autostart.sh
+      - name: ShellCheck
+        run: shellcheck -S warning setup.sh scripts/*.sh
+      - name: Config files
+        run: |
+          python3 -c "import json; json.load(open('scripts/s52-livi-config.json'))"
+          python3 -c "import xml.dom.minidom as m; m.parse('scripts/s52-labwc-rc.xml')"

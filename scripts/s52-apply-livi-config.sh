@@ -20,12 +20,11 @@ fi
 
 mkdir -p "$(dirname "$DST")"
 
-# Route LIVI's audio to the same USB DAC react-carplay uses, instead of
+# Route LIVI's audio to the USB DAC (Kenwood AUX), instead of
 # whatever PipeWire's default sink happens to be (see
 # scripts/s52-carplay-audio.env.example / pi-audio-usb-default.sh, which
 # discover and write PULSE_SINK). LIVI reads this as audioOutputDevice and
-# passes it to its GStreamer pulsesink — matching react-carplay when PULSE_SINK
-# is set (react-carplay skips --alsa-output-device in that case).
+# passes it to its GStreamer pulsesink.
 CARPLAY_AUDIO_ENV="${HOME}/.config/s52-carplay-audio.env"
 # Bluetooth mode intentionally omits PULSE_SINK from the env file; an exported
 # value inherited from the caller would survive the source below and re-pin
